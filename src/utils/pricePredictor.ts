@@ -930,6 +930,20 @@ export class AdaptivePricePredictor {
     }
     
     /**
+     * Get the current learned weights
+     */
+    public getWeights(): typeof this.weights {
+        return { ...this.weights };
+    }
+
+    /**
+     * Set weights (e.g. restored from a previous session)
+     */
+    public setWeights(weights: typeof this.weights): void {
+        this.weights = { ...weights };
+    }
+
+    /**
      * Reset predictor (for new market cycle)
      */
     public reset(): void {

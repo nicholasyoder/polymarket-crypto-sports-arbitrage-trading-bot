@@ -82,6 +82,7 @@ type SimpleConfig = {
 };
 
 const STATE_FILE = "src/data/copytrade-state.json";
+const WEIGHTS_FILE = "src/data/predictor-weights.json";
 
 function statePath(): string {
     return path.resolve(process.cwd(), STATE_FILE);
@@ -122,6 +123,35 @@ function loadState(): SimpleStateFile {
         logger.error(`Failed to read state: ${e instanceof Error ? e.message : String(e)}`);
     }
     return {};
+}
+
+type WeightsFile = Record<string, ReturnType<AdaptivePricePredictor["getWeights"]>>;
+
+function weightsPath(): string {
+    return path.resolve(process.cwd(), WEIGHTS_FILE);
+}
+
+function loadWeightsFile(): WeightsFile {
+    const p = weightsPath();
+    try {
+        if (fs.existsSync(p)) {
+            const raw = fs.readFileSync(p, "utf8").trim();
+            if (raw) return JSON.parse(raw) as WeightsFile;
+        }
+    } catch (e) {
+        logger.error(`Failed to read weights: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return {};
+}
+
+function saveWeightsFile(weights: WeightsFile): void {
+    try {
+        const p = weightsPath();
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, JSON.stringify(weights, null, 2));
+    } catch (e) {
+        logger.error(`Failed to save weights: ${e instanceof Error ? e.message : String(e)}`);
+    }
 }
 
 // Debounced state save
@@ -267,6 +297,16 @@ export class CopytradeArbBot {
         // Generate summaries for all active markets before stopping
         logger.info("\n🛑 Generating final prediction summaries...");
         this.generateAllPredictionSummaries();
+
+        // Save learned weights so they persist across restarts
+        const weights: WeightsFile = {};
+        for (const [market, predictor] of this.pricePredictors.entries()) {
+            weights[market] = predictor.getWeights();
+        }
+        if (Object.keys(weights).length > 0) {
+            saveWeightsFile(weights);
+            logger.info(`Saved learned weights for markets: ${Object.keys(weights).join(", ")}`);
+        }
 
         if (this.wsOrderBook) {
             this.wsOrderBook.disconnect();
@@ -464,6 +504,11 @@ export class CopytradeArbBot {
             let predictor = this.pricePredictors.get(market);
             if (!predictor) {
                 predictor = new AdaptivePricePredictor();
+                const saved = loadWeightsFile();
+                if (saved[market]) {
+                    predictor.setWeights(saved[market]);
+                    logger.info(`Loaded saved weights for ${market}`);
+                }
                 this.pricePredictors.set(market, predictor);
             }
 
